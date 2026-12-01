@@ -13,7 +13,11 @@ import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
 import java.util.Random
-import sun.security.x509.*
+import java.math.BigInteger
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
 /** Talks to this phone's own adbd via Wireless debugging (pair once, then connect). */
 class AdbManager private constructor(ctx: Context) : AbsAdbConnectionManager() {
@@ -43,26 +47,13 @@ class AdbManager private constructor(ctx: Context) : AbsAdbConnectionManager() {
 
     private fun generate(): Pair<PrivateKey, Certificate> {
         val kp = KeyPairGenerator.getInstance("RSA").apply { initialize(2048, SecureRandom()) }.generateKeyPair()
-        val alg = "SHA512withRSA"
         val from = Date()
         val to = Date(from.time + 3650L * 86_400_000L)
         val name = X500Name("CN=ThermoScope")
-        val ext = CertificateExtensions().apply {
-            set("SubjectKeyIdentifier", SubjectKeyIdentifierExtension(KeyIdentifier(kp.public).identifier))
-            set("PrivateKeyUsage", PrivateKeyUsageExtension(from, to))
-        }
-        val info = X509CertInfo().apply {
-            set("version", CertificateVersion(2))
-            set("serialNumber", CertificateSerialNumber(Random().nextInt() and Int.MAX_VALUE))
-            set("algorithmID", CertificateAlgorithmId(AlgorithmId.get(alg)))
-            set("subject", CertificateSubjectName(name))
-            set("key", CertificateX509Key(kp.public))
-            set("validity", CertificateValidity(from, to))
-            set("issuer", CertificateIssuerName(name))
-            set("extensions", ext)
-        }
-        val c = X509CertImpl(info).apply { sign(kp.private, alg) }
-        return kp.private to c
+        val serial = BigInteger.valueOf(Random().nextLong() and Long.MAX_VALUE)
+        val signer = JcaContentSignerBuilder("SHA512withRSA").build(kp.private)
+        val holder = JcaX509v3CertificateBuilder(name, serial, from, to, name, kp.public).build(signer)
+        return kp.private to JcaX509CertificateConverter().getCertificate(holder)
     }
 
     companion object {
